@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cinefy</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- FIREBASE COMPAT SDK -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { colors: { primary: '#2563eb', darkbg: '#0f172a' } } }
+        }
+    </script>
+    <style>
+        .glass { background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.5); }
+        .dark .glass { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.1); }
+        .glass-card { background: rgba(255,255,255,0.5); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.3); }
+        .dark .glass-card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.05); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        @media (min-width: 768px) {
+            .app-layout { display: flex; }
+            .sidebar { width: 240px; height: 100vh; position: fixed; padding-top: 2rem; display: flex; flex-direction: column; }
+            .content { margin-left: 240px; width: calc(100% - 240px); }
+        }
+        @media (max-width: 767px) {
+            .sidebar { position: fixed; bottom: 0; width: 100%; height: 70px; z-index: 50; display: flex; justify-content: space-around; align-items: center; }
+            .content { padding-bottom: 80px; }
+            .nav-text { display: none; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-darkbg text-gray-800 dark:text-gray-100 min-h-screen transition-colors duration-300 font-sans">
+
+    <div class="app-layout">
+        <!-- NAV -->
+        <nav class="sidebar glass">
+            <div class="hidden md:flex items-center gap-2 px-6 mb-8 text-primary font-bold text-3xl"><i class="fas fa-play-circle"></i> Cinefy</div>
+            <button onclick="router('home')" class="p-4 md:px-6 hover:text-primary flex items-center gap-3"><i class="fas fa-home text-xl"></i><span class="nav-text">Home</span></button>
+            <button onclick="router('search')" class="p-4 md:px-6 hover:text-primary flex items-center gap-3"><i class="fas fa-search text-xl"></i><span class="nav-text">Search</span></button>
+            <button onclick="router('categories')" class="p-4 md:px-6 hover:text-primary flex items-center gap-3"><i class="fas fa-th-large text-xl"></i><span class="nav-text">Categories</span></button>
+            <button onclick="router('profile')" class="p-4 md:px-6 hover:text-primary flex items-center gap-3"><i class="fas fa-user text-xl"></i><span class="nav-text">Profile</span></button>
+        </nav>
+
+        <!-- MAIN -->
+        <main class="content">
+            <header class="flex justify-between items-center p-4 glass sticky top-0 z-30">
+                <div class="md:hidden text-2xl font-bold text-primary">Cinefy</div>
+                <div class="flex items-center gap-3 ml-auto">
+                    <button id="header-login-btn" onclick="router('profile')" class="hidden md:block px-4 py-1 bg-primary text-white rounded-full text-sm font-bold shadow">Login</button>
+                    <button onclick="toggleTheme()" class="w-8 h-8 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center hover:bg-primary hover:text-white"><i class="fas fa-adjust"></i></button>
+                </div>
+            </header>
+
+            <div id="view-home">
+                <div class="relative w-full h-56 md:h-96 overflow-hidden bg-black">
+                    <div id="banner-track" class="flex h-full transition-transform duration-500"></div>
+                </div>
+                <div id="home-content" class="p-4 space-y-8 -mt-10 relative z-10"></div>
+            </div>
+
+            <div id="view-search" class="hidden p-4 pt-6 max-w-5xl mx-auto">
+                <h2 class="text-3xl font-bold mb-4">Search</h2>
+                <input type="text" id="search-input" placeholder="Search movies..." class="w-full p-3 rounded-2xl bg-white dark:bg-white/10 border border-gray-300 dark:border-transparent mb-6 shadow-sm">
+                <div id="search-results" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4"></div>
+            </div>
+
+            <div id="view-categories" class="hidden p-4 pt-6 max-w-5xl mx-auto">
+                <h2 class="text-3xl font-bold mb-4">Categories</h2>
+                <div id="cat-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4"></div>
+            </div>
+
+            <div id="view-profile" class="hidden p-4 min-h-[80vh] flex flex-col items-center justify-center">
+                
+                <!-- LOGIN FORM -->
+                <div id="auth-box" class="glass-card p-8 rounded-2xl w-full max-w-sm">
+                    <h2 class="text-2xl font-bold text-center mb-6 text-primary">Sign In</h2>
+                    <form id="user-login-form" class="space-y-4">
+                        <input type="email" id="u-email" placeholder="Email" class="w-full p-3 rounded-lg bg-white/50 dark:bg-black/30 border border-gray-300 dark:border-none outline-none focus:border-primary" required>
+                        <input type="password" id="u-pass" placeholder="Password" class="w-full p-3 rounded-lg bg-white/50 dark:bg-black/30 border border-gray-300 dark:border-none outline-none focus:border-primary" required>
+                        <button type="submit" class="w-full bg-primary text-white font-bold py-3 rounded-lg hover:bg-blue-600 transition shadow">Login / Register</button>
+                    </form>
+                    <button onclick="handleGoogle()" class="mt-4 w-full bg-white text-gray-900 font-bold py-3 rounded-lg flex justify-center gap-2 hover:bg-gray-100 shadow"><i class="fab fa-google text-red-500"></i> Google</button>
+                </div>
+
+                <!-- PROFILE DASHBOARD -->
+                <div id="profile-box" class="hidden w-full max-w-3xl">
+                    <div class="glass-card p-6 rounded-2xl mb-8 flex items-center gap-4">
+                        <div class="w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-500 rounded-full flex items-center justify-center text-2xl text-white shadow"><i class="fas fa-user"></i></div>
+                        <div>
+                            <h2 id="u-name" class="text-2xl font-bold">User</h2>
+                            <p id="u-email-display" class="text-sm opacity-70"></p>
+                            <div class="flex gap-2 mt-2">
+                                <button onclick="editName()" class="text-xs bg-primary px-3 py-1 text-white rounded hover:bg-blue-600">Edit Name</button>
+                                <button onclick="confirmAction('Logout?', ()=>auth.signOut())" class="text-xs bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600">Logout</button>
+                            </div>
+                        </div>
+                    </div>
+                    <h3 class="text-xl font-bold mb-4 border-l-4 border-primary pl-3">Watch History</h3>
+                    <div id="history-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4"><p class="opacity-50">No history</p></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- MOVIE DETAIL & PLAYER -->
+    <div id="detail-modal" class="fixed inset-0 z-50 bg-gray-900 hidden overflow-y-auto">
+        <button onclick="document.getElementById('detail-modal').classList.add('hidden')" class="fixed top-4 left-4 z-50 w-10 h-10 rounded-full bg-black/50 text-white flex items-center justify-center hover:bg-primary"><i class="fas fa-arrow-left"></i></button>
+        <div class="relative h-[50vh] md:h-[60vh]">
+            <img id="d-poster" class="w-full h-full object-cover">
+            <div class="absolute inset-0 bg-gradient-to-t from-gray-900 via-gray-900/40 to-transparent"></div>
+            <div class="absolute bottom-0 p-6 w-full max-w-4xl left-1/2 -translate-x-1/2">
+                <h1 id="d-title" class="text-4xl md:text-6xl font-bold text-white mb-2"></h1>
+                <div class="text-gray-300 flex gap-3 items-center">
+                    <span id="d-year" class="bg-white/20 px-2 py-1 rounded text-sm"></span> 
+                    <span id="d-cat" class="text-primary font-bold"></span> 
+                    <span class="text-yellow-400 font-bold"><i class="fas fa-star"></i> <span id="d-rating"></span></span>
+                </div>
+            </div>
+        </div>
+        <div class="p-6 max-w-4xl mx-auto -mt-6 relative">
+            <button onclick="playVideo()" class="w-full bg-primary hover:bg-blue-600 text-white font-bold py-4 rounded-xl mb-8 text-xl shadow-xl transition transform hover:scale-[1.01]"><i class="fas fa-play mr-2"></i>WATCH NOW</button>
+            <div class="space-y-4">
+                <p id="d-desc" class="text-gray-400 leading-relaxed text-lg"></p>
+                <p class="text-gray-500 text-sm">Cast: <span id="d-cast" class="text-gray-300"></span></p>
+            </div>
+        </div>
+    </div>
+
+    <div id="video-overlay" class="fixed inset-0 z-[60] bg-black hidden flex flex-col justify-center">
+        <button onclick="closeVideo()" class="absolute top-4 right-4 text-white text-2xl z-50 bg-gray-800 rounded-full w-10 h-10 hover:bg-red-600 transition"><i class="fas fa-times"></i></button>
+        <div class="relative pb-[56.25%] h-0"><iframe id="yt-frame" class="absolute top-0 left-0 w-full h-full" frameborder="0" allowfullscreen></iframe></div>
+    </div>
+
+    <div id="confirm-modal" class="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden">
+        <div class="glass w-80 p-6 rounded-xl text-center">
+            <h3 class="font-bold text-xl mb-4 text-primary">Confirm</h3>
+            <p id="c-msg" class="mb-6 opacity-80">Sure?</p>
+            <div class="flex gap-4 justify-center">
+                <button onclick="document.getElementById('confirm-modal').classList.add('hidden')" class="bg-gray-500 hover:bg-gray-600 px-4 py-2 rounded text-white">No</button>
+                <button id="c-yes" class="bg-red-500 hover:bg-red-600 px-4 py-2 rounded text-white shadow-lg">Yes</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyAXrt33MHl8kiGzjPNQq1XX9DtKjRCGYSg",
+            authDomain: "movie-app-2-6a2b1.firebaseapp.com",
+            databaseURL: "https://movie-app-2-6a2b1-default-rtdb.firebaseio.com",
+            projectId: "movie-app-2-6a2b1",
+            storageBucket: "movie-app-2-6a2b1.firebasestorage.app",
+            messagingSenderId: "997234234022",
+            appId: "1:997234234022:web:050676d16416a99d99da67"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.database();
+        let allMovies = [], currMovie = null, confirmCb = null;
+
+        // PERSISTENCE
+        auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+
+        // GLOBAL HELPERS
+        window.router = (v) => { ['home','search','categories','profile'].forEach(x=>document.getElementById('view-'+x).classList.add('hidden')); document.getElementById('view-'+v).classList.remove('hidden'); window.scrollTo(0,0); }
+        window.toggleTheme = () => { document.documentElement.classList.toggle('dark'); localStorage.theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light'; }
+        window.confirmAction = (msg, cb) => { document.getElementById('c-msg').innerText = msg; confirmCb = cb; document.getElementById('confirm-modal').classList.remove('hidden'); }
+        document.getElementById('c-yes').onclick = () => { if(confirmCb) confirmCb(); document.getElementById('confirm-modal').classList.add('hidden'); }
+
+        // AUTH
+        auth.onAuthStateChanged(user => {
+            if(user) {
+                document.getElementById('auth-box').classList.add('hidden');
+                document.getElementById('profile-box').classList.remove('hidden');
+                document.getElementById('header-login-btn').classList.add('hidden');
+                document.getElementById('u-email-display').innerText = user.email;
+                document.getElementById('u-name').innerText = user.displayName || 'Movie Fan';
+                loadHistory(user.uid);
+            } else {
+                document.getElementById('auth-box').classList.remove('hidden');
+                document.getElementById('profile-box').classList.add('hidden');
+                document.getElementById('header-login-btn').classList.remove('hidden');
+            }
+        });
+
+        document.getElementById('user-login-form').addEventListener('submit', e => {
+            e.preventDefault();
+            const em = document.getElementById('u-email').value;
+            const pa = document.getElementById('u-pass').value;
+            auth.signInWithEmailAndPassword(em, pa).catch(err => {
+                if(err.code.includes('not-found') || err.code.includes('invalid-credential')) {
+                    auth.createUserWithEmailAndPassword(em, pa)
+                        .then(() => alert('Account Created! Welcome!'))
+                        .catch(e2 => alert(e2.message));
+                }
+                else alert(err.message);
+            });
+        });
+        window.handleGoogle = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+        window.editName = () => {
+            let n = prompt("Enter Display Name:");
+            if(n) auth.currentUser.updateProfile({displayName: n}).then(() => document.getElementById('u-name').innerText = n);
+        }
+
+        // DATA
+        db.ref('banners').on('value', snap => {
+            const tr = document.getElementById('banner-track'); tr.innerHTML='';
+            let arr = []; snap.forEach(c => arr.push(c.val().url));
+            arr.forEach(u => tr.innerHTML += `<img src="${u}" class="w-full h-full object-cover flex-shrink-0">`);
+            if(arr.length>1) { let i=0; setInterval(()=>{ i=(i+1)%arr.length; tr.style.transform=`translateX(-${i*100}%)`; },4000); }
+        });
+
+        db.ref('movies').on('value', snap => {
+            allMovies = []; const home = document.getElementById('home-content'); home.innerHTML = '';
+            snap.forEach(c => allMovies.push({...c.val(), id:c.key}));
+            
+            let cats = {};
+            allMovies.forEach(m => { if(!cats[m.category]) cats[m.category]=[]; cats[m.category].push(m); });
+            Object.keys(cats).forEach(k => {
+                home.innerHTML += `<div class="mb-6"><div class="flex justify-between items-center mb-3"><h3 class="font-bold text-xl border-l-4 border-primary pl-3">${k}</h3><button onclick="filterCat('${k}')" class="text-xs text-primary font-bold uppercase tracking-wider">View All</button></div><div class="flex gap-4 overflow-x-auto no-scrollbar pb-2">${cats[k].map(m=>card(m)).join('')}</div></div>`;
+            });
+            if(auth.currentUser) loadHistory(auth.currentUser.uid);
+        });
+
+        db.ref('categories').on('value', snap => {
+            const g = document.getElementById('cat-grid'); g.innerHTML='';
+            snap.forEach(c => {
+                g.innerHTML += `<div onclick="filterCat('${c.val().name}')" class="glass-card p-6 rounded-xl text-center cursor-pointer hover:bg-primary/20 transition flex flex-col items-center justify-center"><i class="fas fa-film text-3xl mb-2 text-primary"></i><div class="font-bold text-lg">${c.val().name}</div></div>`;
+            });
+        });
+
+        function card(m) {
+            return `<div class="flex-shrink-0 w-36 md:w-48 group cursor-pointer" onclick="openDetail('${m.id}')">
+                <div class="aspect-[2/3] rounded-xl overflow-hidden mb-2 relative shadow-lg"><img src="${m.poster}" class="w-full h-full object-cover group-hover:scale-110 transition duration-500"><div class="absolute top-2 right-2 bg-black/60 backdrop-blur text-yellow-400 text-xs px-2 py-0.5 rounded font-bold"><i class="fas fa-star"></i> ${m.rating}</div></div>
+                <div class="font-bold text-sm truncate px-1">${m.title}</div>
+            </div>`;
+        }
+        window.filterCat = (c) => { router('search'); document.getElementById('search-input').value = c; document.getElementById('search-input').dispatchEvent(new Event('input')); }
+
+        document.getElementById('search-input').addEventListener('input', e => {
+            let q = e.target.value.toLowerCase(); const g = document.getElementById('search-results'); g.innerHTML='';
+            if(q.length<1) return;
+            allMovies.filter(m => m.title.toLowerCase().includes(q) || m.category.toLowerCase().includes(q)).forEach(m => {
+                let d = document.createElement('div'); d.innerHTML = card(m); d.firstElementChild.classList.remove('w-36','md:w-48'); d.firstElementChild.classList.add('w-full'); g.appendChild(d.firstElementChild);
+            });
+        });
+
+        window.openDetail = (id) => {
+            currMovie = allMovies.find(m => m.id === id); if(!currMovie) return;
+            document.getElementById('d-poster').src = currMovie.poster;
+            document.getElementById('d-title').innerText = currMovie.title;
+            document.getElementById('d-year').innerText = currMovie.year;
+            document.getElementById('d-cat').innerText = currMovie.category;
+            document.getElementById('d-rating').innerText = currMovie.rating;
+            document.getElementById('d-desc').innerText = currMovie.description;
+            document.getElementById('d-cast').innerText = currMovie.cast || '';
+            document.getElementById('detail-modal').classList.remove('hidden');
+        }
+
+        function getYTID(url) { let m = url.match(/^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/); return (m && m[2].length === 11) ? m[2] : null; }
+
+        window.playVideo = () => {
+            if(!auth.currentUser) { alert('Please Login to Watch!'); document.getElementById('detail-modal').classList.add('hidden'); router('profile'); return; }
+            db.ref('users/'+auth.currentUser.uid+'/history/'+currMovie.id).set(true);
+            let vid = getYTID(currMovie.watchUrl);
+            if(vid) { document.getElementById('yt-frame').src = `https://www.youtube.com/embed/${vid}?autoplay=1&rel=0`; document.getElementById('video-overlay').classList.remove('hidden'); }
+            else alert('Invalid Video URL in Database');
+        }
+        window.closeVideo = () => { document.getElementById('video-overlay').classList.add('hidden'); document.getElementById('yt-frame').src = ''; }
+
+        function loadHistory(uid) {
+            db.ref('users/'+uid+'/history').on('value', snap => {
+                const g = document.getElementById('history-grid'); g.innerHTML='';
+                if(!snap.val()) { g.innerHTML='<p class="col-span-full opacity-50 text-center">No history yet.</p>'; return; }
+                Object.keys(snap.val()).reverse().forEach(id => {
+                    let m = allMovies.find(x => x.id === id);
+                    if(m) { let d = document.createElement('div'); d.innerHTML = card(m); d.firstElementChild.classList.remove('w-36','md:w-48'); d.firstElementChild.classList.add('w-full'); g.appendChild(d.firstElementChild); }
+                });
+            });
+        }
+
+        if(localStorage.theme === 'light') document.documentElement.classList.remove('dark');
+    </script>
+</body>
+</html>
